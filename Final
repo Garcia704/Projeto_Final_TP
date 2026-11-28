@@ -1,0 +1,313 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <conio.h>
+#define MAX_FUNCIONARIOS 100
+#define TAM_NOME 60
+#define TAM_FUNCAO 40
+#define ARQUIVO_FUNC "funcionarios.bin"
+//Estrutura que representa os dados de um funcionário
+typedef struct {
+    int matricula;                        //Identificador único do funcionário
+    char nome[TAM_NOME];                  //Nome completo ou abreviado
+    char funcao[TAM_FUNCAO];              //Cargo ou função exercida na empresa
+    int departamento;                     //Código numérico do departamento
+    float salario;                        //Salário bruto do funcionário
+} Funcionario;
+void clearScreen() {
+    printf("\e[1J\e[H");
+}
+void linhaDivisoria() {
+    printf("─────────────────────────────────────────────────────────────────────────────────────────────────\n");
+}
+//Grava a quantidade de registros e o vetor completo no arquivo binário
+void salvar_arquivo(const Funcionario funcs[], int qtd) {
+    FILE *arq = fopen(ARQUIVO_FUNC, "wb"); //Abre em modo escrita binária ("wb")
+    if (arq == NULL) {
+        printf("Erro ao abrir '%s' para gravacao.\n", ARQUIVO_FUNC);
+        return;
+    }
+    //Primeiro salva quantos funcionários existem no vetor
+    fwrite(&qtd, sizeof(int), 1, arq);
+    //Depois grava todo o bloco de structs válido, se houver algum
+    if (qtd > 0) {
+        fwrite(funcs, sizeof(Funcionario), qtd, arq);
+    }
+    fclose(arq);
+}
+//Carrega os dados salvos anteriormente do arquivo binário
+void carregar_arquivo(Funcionario funcs[], int *qtd) {
+    FILE *arq = fopen(ARQUIVO_FUNC, "rb"); // Abre em modo leitura binária ("rb")
+    if (arq == NULL) {
+        //Caso o arquivo ainda não exista, inicia a lista vazia
+        *qtd = 0;
+        return;
+    }
+    int lidos_qtd = 0;
+    //Lê a quantidade salva e valida se está dentro do limite permitido
+    if (fread(&lidos_qtd, sizeof(int), 1, arq) != 1 || lidos_qtd < 0 || lidos_qtd > MAX_FUNCIONARIOS) {
+        *qtd = 0;
+        fclose(arq);
+        return;
+    }
+    //Lê os registros para o vetor e atualiza a quantidade real carregada via ponteiro
+    size_t lidos = fread(funcs, sizeof(Funcionario), lidos_qtd, arq);
+    *qtd = (int)lidos;
+    fclose(arq);
+}
+//Verifica se já existe um funcionário cadastrado com a matrícula informada
+int matricula_existe(const Funcionario funcs[], int qtd, int matricula) {
+    for (int i = 0; i < qtd; i++) {
+        if (funcs[i].matricula == matricula) {
+            return 1; //Matrícula duplicada encontrada
+        }
+    }
+    return 0; //Matrícula livre
+}
+//Cadastra um novo funcionário e atualiza o arquivo binário
+int adicionar_funcionario(Funcionario funcs[], int *qtd) {
+    //Impede ultrapassar o limite máximo de 100 funcionários
+    if (*qtd >= MAX_FUNCIONARIOS) {
+        printf("Limite maximo de %d funcionarios atingido!\n", MAX_FUNCIONARIOS);
+        return 0;
+    }
+    Funcionario novo;
+    printf("\n--- NOVO FUNCIONARIO ---\n");
+    printf("Matricula: ");
+    if (scanf("%d", &novo.matricula) != 1) {
+        printf("Entrada invalida para matricula.\n");
+        while (getchar() != '\n'); //Limpa caracteres inválidos do buffer do teclado
+        return 0;
+    }
+    //Evita cadastrar duas pessoas com a mesma matrícula
+    if (matricula_existe(funcs, *qtd, novo.matricula)) {
+        printf("Ja existe um funcionario cadastrado com a matricula %d.\n", novo.matricula);
+        return 0;
+    }
+    printf("Nome: ");
+    scanf(" %59[^\n]", novo.nome);     //Lê até 59 caracteres incluindo espaços
+    printf("Funcao: ");
+    scanf(" %39[^\n]", novo.funcao);   //Lê o cargo/função incluindo espaços
+    printf("Departamento (numero): ");
+    scanf("%d", &novo.departamento);
+    printf("Salario (R$): ");
+    scanf("%f", &novo.salario);
+    //Insere no próximo índice disponível, incrementa a quantidade e salva no disco
+    funcs[*qtd] = novo;
+    (*qtd)++;
+    salvar_arquivo(funcs, *qtd);
+    printf("Funcionario cadastrado e salvo em '%s' com sucesso!\n", ARQUIVO_FUNC);
+    return 1;
+}
+//Exibe o nome e o salário de cada funcionário cadastrado
+void imprimir_folha_pagamento(const Funcionario funcs[], int qtd) {
+    printf("\n=== FOLHA DE PAGAMENTO ===\n");
+    linhaDivisoria();
+    if (qtd == 0) {
+        printf("Nenhum funcionario cadastrado.\n");
+        linhaDivisoria();
+        getch();
+        return;
+    }
+    for (int i = 0; i < qtd; i++) {
+        printf("Nome: %-30s | Salario: R$ %10.2f\n", funcs[i].nome, funcs[i].salario);
+    }
+    linhaDivisoria();
+    getch();
+}
+//Soma e retorna o valor total de todos os salários
+float calcular_total_folha(const Funcionario funcs[], int qtd) {
+    float total = 0.0f;
+    for (int i = 0; i < qtd; i++) {
+        total += funcs[i].salario;
+    }
+    return total;
+}
+//Localiza o maior salário e retorna o nome do funcionário correspondente
+const char* maior_salario_nome(const Funcionario funcs[], int qtd) {
+    if (qtd <= 0) {
+        return "Nenhum funcionario cadastrado";
+    }
+    int idx_maior = 0;
+    for (int i = 1; i < qtd; i++) {
+        if (funcs[i].salario > funcs[idx_maior].salario) {
+            idx_maior = i;
+        }
+    }
+    return funcs[idx_maior].nome;
+}
+//Filtra por departamento e imprime nome e função/cargo de quem pertence a ele
+void listar_por_departamento(const Funcionario funcs[], int qtd, int departamento) {
+    int encontrados = 0;
+    printf("\n=== FUNCIONARIOS DO DEPARTAMENTO %d ===\n", departamento);
+    linhaDivisoria();
+    for (int i = 0; i < qtd; i++) {
+        if (funcs[i].departamento == departamento) {
+            printf("Nome: %-30s | Cargo/Funcao: %s\n", funcs[i].nome, funcs[i].funcao);
+            encontrados++;
+        }
+    }
+    if (encontrados == 0) {
+        printf("Nenhum funcionario encontrado no departamento %d.\n", departamento);
+    }
+    linhaDivisoria();
+}
+//Filtra pela função informada e imprime o nome dos funcionários que a exercem
+void listar_por_funcao(const Funcionario funcs[], int qtd, const char funcao_busca[]) {
+    int encontrados = 0;
+    printf("\n=== FUNCIONARIOS NA FUNCAO '%s' ===\n", funcao_busca);
+    linhaDivisoria();
+    for (int i = 0; i < qtd; i++) {
+        if (strcmp(funcs[i].funcao, funcao_busca) == 0) {
+            printf("Nome: %s\n", funcs[i].nome);
+            encontrados++;
+        }
+    }
+    if (encontrados == 0) {
+        printf("Nenhum funcionario encontrado exercendo a funcao '%s'.\n", funcao_busca);
+    }
+    linhaDivisoria();
+}
+//Submenu dedicado para escolher o critério de pesquisa (departamento ou função)
+void menu_pesquisa(const Funcionario funcs[], int qtd) {
+    int sub_opcao;
+    do {
+        clearScreen();
+        printf("\n--- SUBMENU DE PESQUISA ---\n");
+        printf("1. Pesquisar por departamento\n");
+        printf("2. Pesquisar por funcao\n");
+        printf("0. Voltar ao menu principal\n");
+        linhaDivisoria();
+        printf("Escolha o tipo de pesquisa: ");
+        if (scanf("%d", &sub_opcao) != 1) {
+            printf("Entrada invalida! Digite um numero de 0 a 2.\n");
+            while (getchar() != '\n'); //Descarta entrada não numérica
+            sub_opcao = -1;
+            continue;
+        }
+        if (sub_opcao == 1) {
+            clearScreen();
+            int dept;
+            printf("\nDigite o numero do departamento: ");
+            scanf("%d", &dept);
+            clearScreen();
+            listar_por_departamento(funcs, qtd, dept);
+            getch();
+        } else if (sub_opcao == 2) {
+            clearScreen();
+            char funcao_busca[TAM_FUNCAO];
+            printf("\nDigite o nome da funcao: ");
+            scanf(" %39[^\n]", funcao_busca);
+            clearScreen();
+            listar_por_funcao(funcs, qtd, funcao_busca);
+            getch();
+        } else if (sub_opcao == 0) {
+            printf("\nRetornando ao menu principal...\n");
+        } else {
+            printf("\nOpcao invalida! Tente novamente.\n");
+        }
+    } while (sub_opcao != 0);
+}
+//Imprime nome, função e salário ordenados do menor para o maior salário
+void imprimir_folha_ordenada_salario(const Funcionario funcs[], int qtd) {
+    printf("\n=== FOLHA DE PAGAMENTO (ORDEM CRESCENTE DE SALARIO) ===\n");
+    linhaDivisoria();
+    if (qtd == 0) {
+        printf("Nenhum funcionario cadastrado.\n");
+        linhaDivisoria();
+        return;
+    }
+    //Copia o vetor original para não alterar a ordem de cadastro no sistema
+    Funcionario copia[MAX_FUNCIONARIOS];
+    for (int i = 0; i < qtd; i++) {
+        copia[i] = funcs[i];
+    }
+    //ordem crescente de salário
+    for (int i = 0; i < qtd - 1; i++) {
+        for (int j = i + 1; j < qtd; j++) {
+            if (copia[j].salario < copia[i].salario) {
+                Funcionario temp = copia[i];
+                copia[i] = copia[j];
+                copia[j] = temp;
+            }
+        }
+    }
+    for (int i = 0; i < qtd; i++) {
+        printf("Nome: %-25s | Funcao: %-20s | Salario: R$ %10.2f\n",
+               copia[i].nome, copia[i].funcao, copia[i].salario);
+    }
+    linhaDivisoria();
+}
+void exibir_menu() {
+    printf("\n=== SECAO DE PESSOAL - FOLHA DE PAGAMENTO ===\n");
+    printf("1. Adicionar funcionario(s)\n");
+    printf("2. Imprimir folha de pagamento\n");
+    printf("3. Mostrar valor total da folha de pagamento\n");
+    printf("4. Mostrar funcionario com maior salario\n");
+    printf("5. Pesquisar funcionarios (departamento / funcao)\n");
+    printf("6. Imprimir folha em ordem crescente de salario\n");
+    printf("0. Sair\n");
+    linhaDivisoria();
+    printf("Escolha uma opcao: ");
+}
+
+int main() {
+    //Vetor de até 100 funcionários e contador de registros cadastrados
+    Funcionario funcionarios[MAX_FUNCIONARIOS];
+    int qtd_funcionarios = 0;
+    clearScreen();
+    carregar_arquivo(funcionarios, &qtd_funcionarios);
+    printf("Sistema iniciado. Registros carregados de '%s': %d\n", ARQUIVO_FUNC, qtd_funcionarios);
+    int opcao;
+    do {
+        exibir_menu();
+        if (scanf("%d", &opcao) != 1) {
+            printf("Entrada invalida! Digite um numero de 0 a 6.\n");
+            while (getchar() != '\n'); //Evita loop infinito caso o usuário digite letras
+            opcao = -1;
+            continue;
+        }
+    
+        if (opcao == 1) {
+            clearScreen();
+            char continuar;
+            do {
+                adicionar_funcionario(funcionarios, &qtd_funcionarios);
+                if (qtd_funcionarios >= MAX_FUNCIONARIOS) break;
+                printf("Deseja cadastrar outro funcionario? (s/n): ");
+                scanf(" %c", &continuar);
+            } while (continuar == 's' || continuar == 'S');
+        } else if (opcao == 2) {
+            clearScreen();
+            imprimir_folha_pagamento(funcionarios, qtd_funcionarios);
+            linhaDivisoria();
+        } else if (opcao == 3) {
+            clearScreen();
+            float total = calcular_total_folha(funcionarios, qtd_funcionarios);
+            printf("\nValor total da folha de pagamento: R$ %.2f\n", total);
+            linhaDivisoria();
+            getch();
+        } else if (opcao == 4) {
+            clearScreen();
+            printf("\nFuncionario com maior salario: %s\n",
+            maior_salario_nome(funcionarios, qtd_funcionarios));
+            linhaDivisoria();
+            getch();
+        } else if (opcao == 5) {
+            clearScreen();
+            menu_pesquisa(funcionarios, qtd_funcionarios);
+        } else if (opcao == 6) {
+            clearScreen();
+            imprimir_folha_ordenada_salario(funcionarios, qtd_funcionarios);
+            getch();
+        } else if (opcao == 0) {
+            clearScreen();
+            //Garante que qualquer alteração final seja gravada antes de encerrar
+            salvar_arquivo(funcionarios, qtd_funcionarios);
+            printf("\nDados salvos em '%s'. Encerrando...\n", ARQUIVO_FUNC);
+        } else {
+            printf("\nOpcao invalida! Tente novamente.\n");
+        }
+    } while (opcao != 0);
+    return 0;
+}
