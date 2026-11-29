@@ -304,7 +304,7 @@ int main() {
             clearScreen();
             //Garante que qualquer alteração final seja gravada antes de encerrar
             salvar_arquivo(funcionarios, qtd_funcionarios);
-            printf("\nDados salvos em '%s'. Encerrando...\n", ARQUIVO_FUNC);
+            printf("\nDados salvos em '%s'. \nEncerrando...\n", ARQUIVO_FUNC);
         } else {
             printf("\nOpcao invalida! Tente novamente.\n");
         }
