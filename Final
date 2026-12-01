@@ -2,24 +2,104 @@
 #include <stdlib.h>
 #include <string.h>
 #include <conio.h>
-#define MAX_FUNCIONARIOS 100
-#define TAM_NOME 60
-#define TAM_FUNCAO 40
-#define ARQUIVO_FUNC "funcionarios.bin"
+#include <ctype.h> //Necessário para a função isdigit na validação numérica
+
+#define MAX_FUNCIONARIOS 100 //Limite máximo de funcionários armazenados no vetor
+#define TAM_NOME 60         //Tamanho máximo do campo nome (inclui '\0')
+#define TAM_FUNCAO 40       //Tamanho máximo do campo função (inclui '\0')
+#define TAM_ENTRADA 64      //Tamanho do buffer usado na leitura de entradas numéricas
+#define ARQUIVO_FUNC "funcionarios.bin" //Nome do arquivo binário para persistência
+
 //Estrutura que representa os dados de um funcionário
 typedef struct {
-    int matricula;                        //Identificador único do funcionário
+    long long int matricula;              //Identificador único do funcionário
     char nome[TAM_NOME];                  //Nome completo ou abreviado
     char funcao[TAM_FUNCAO];              //Cargo ou função exercida na empresa
     int departamento;                     //Código numérico do departamento
     float salario;                        //Salário bruto do funcionário
 } Funcionario;
+
+//Limpa a tela usando sequência de escape ANSI no terminal
 void clearScreen() {
-    printf("\e[1J\e[H");
+    printf("\e[1J\e[H"); //Posiciona o cursor no topo e limpa as linhas anteriores
 }
+
+//Desenha uma linha horizontal para separar blocos de saída
 void linhaDivisoria() {
     printf("─────────────────────────────────────────────────────────────────────────────────────────────────\n");
 }
+
+//Lê uma linha de texto e só aceita dígitos numéricos com valor >= valor_minimo
+long long int ler_inteiro_positivo(const char mensagem[], int valor_minimo) {
+    char entrada_texto[64]; //Armazena o que o usuário digitou como texto
+    long long int numero_convertido; //Recebe o valor convertido para número inteiro longo
+    char *caractere_restante; //Aponta para qualquer caractere sobrando após o número
+
+    while (1) { //Repete até receber um inteiro válido
+        printf("%s", mensagem);
+        if (!fgets(entrada_texto, sizeof(entrada_texto), stdin)) {
+            continue; //Tenta novamente se a leitura da linha falhar
+        }
+        entrada_texto[strcspn(entrada_texto, "\r\n")] = '\0'; //Remove quebra de linha final
+
+        int tamanho_texto = (int)strlen(entrada_texto);
+        if (tamanho_texto == 0) {
+            printf("Entrada vazia! Digite apenas numeros.\n");
+            continue;
+        }
+
+        //Verifica se cada caractere digitado é um dígito (0 a 9)
+        int apenas_digitos = 1;
+        for (int indice = 0; indice < tamanho_texto && apenas_digitos; indice++) {
+            if (!isdigit((unsigned char)entrada_texto[indice])) {
+                apenas_digitos = 0; //Rejeita letras, espaços ou símbolos como '?'
+            }
+        }
+        if (!apenas_digitos) {
+            printf("Invalido! Digite apenas numeros (sem letras ou simbolos).\n");
+            continue;
+        }
+
+        //Converte para número inteiro e garante que não haja lixo nem valor abaixo do mínimo
+        numero_convertido = strtoll(entrada_texto, &caractere_restante, 10);
+        if (*caractere_restante != '\0' || numero_convertido < valor_minimo) {
+            printf("Valor invalido! Digite um numero maior ou igual a %d.\n", valor_minimo);
+            continue;
+        }
+        return numero_convertido; //Retorna o valor em long int validado
+    }
+}
+
+//Lê um valor decimal não negativo (aceita ponto ou vírgula) e rejeita letras/símbolos inválidos
+float ler_salario_valido(const char mensagem[]) {
+    char entrada_texto[TAM_ENTRADA]; //Guarda a digitação antes de validar
+    float salario_convertido;        //Armazena o salário em ponto flutuante
+    char caractere_extra;            //Detecta lixo digitado após o número
+
+    while (1) { //Repete até o usuário informar um salário válido
+        printf("%s", mensagem);
+        if (!fgets(entrada_texto, sizeof(entrada_texto), stdin)) {
+            continue;
+        }
+        entrada_texto[strcspn(entrada_texto, "\r\n")] = '\0'; // Remove '\n' e '\r'
+
+        //Troca vírgula por ponto para padronizar números decimais em português
+        for (int indice = 0; entrada_texto[indice] != '\0'; indice++) {
+            if (entrada_texto[indice] == ',') {
+                entrada_texto[indice] = '.';
+            }
+        }
+
+        //Exige um único float válido e sem caracteres extras após o número
+        if (strlen(entrada_texto) == 0 ||sscanf(entrada_texto, " %f %c", &salario_convertido, &caractere_extra) != 1 ||salario_convertido < 0.0f) {
+            printf("Salario invalido! Digite apenas um valor numerico nao negativo (ex: 2500.50).\n");
+            continue;
+        }
+
+        return salario_convertido; //Retorna o salário validado
+    }
+}
+
 //Grava a quantidade de registros e o vetor completo no arquivo binário
 void salvar_arquivo(const Funcionario funcs[], int qtd) {
     FILE *arq = fopen(ARQUIVO_FUNC, "wb"); //Abre em modo escrita binária ("wb")
@@ -33,8 +113,9 @@ void salvar_arquivo(const Funcionario funcs[], int qtd) {
     if (qtd > 0) {
         fwrite(funcs, sizeof(Funcionario), qtd, arq);
     }
-    fclose(arq);
+    fclose(arq); //Fecha o arquivo para garantir a gravação em disco
 }
+
 //Carrega os dados salvos anteriormente do arquivo binário
 void carregar_arquivo(Funcionario funcs[], int *qtd) {
     FILE *arq = fopen(ARQUIVO_FUNC, "rb"); // Abre em modo leitura binária ("rb")
@@ -52,11 +133,12 @@ void carregar_arquivo(Funcionario funcs[], int *qtd) {
     }
     //Lê os registros para o vetor e atualiza a quantidade real carregada via ponteiro
     size_t lidos = fread(funcs, sizeof(Funcionario), lidos_qtd, arq);
-    *qtd = (int)lidos;
+    *qtd = (int)lidos; // Atualiza a variável qtd da main por referência
     fclose(arq);
 }
+
 //Verifica se já existe um funcionário cadastrado com a matrícula informada
-int matricula_existe(const Funcionario funcs[], int qtd, int matricula) {
+int matricula_existe(const Funcionario funcs[], int qtd, long long int matricula) {
     for (int i = 0; i < qtd; i++) {
         if (funcs[i].matricula == matricula) {
             return 1; //Matrícula duplicada encontrada
@@ -64,6 +146,7 @@ int matricula_existe(const Funcionario funcs[], int qtd, int matricula) {
     }
     return 0; //Matrícula livre
 }
+
 //Cadastra um novo funcionário e atualiza o arquivo binário
 int adicionar_funcionario(Funcionario funcs[], int *qtd) {
     //Impede ultrapassar o limite máximo de 100 funcionários
@@ -71,27 +154,30 @@ int adicionar_funcionario(Funcionario funcs[], int *qtd) {
         printf("Limite maximo de %d funcionarios atingido!\n", MAX_FUNCIONARIOS);
         return 0;
     }
-    Funcionario novo;
+    Funcionario novo; // Struct temporária para montar o novo cadastro
     printf("\n--- NOVO FUNCIONARIO ---\n");
-    printf("Matricula: ");
-    if (scanf("%d", &novo.matricula) != 1) {
-        printf("Entrada invalida para matricula.\n");
-        while (getchar() != '\n'); //Limpa caracteres inválidos do buffer do teclado
-        return 0;
-    }
+
+    // Solicita matrícula válida (somente dígitos, >= 1)
+    novo.matricula = ler_inteiro_positivo("Matricula: ", 1);
+
     //Evita cadastrar duas pessoas com a mesma matrícula
     if (matricula_existe(funcs, *qtd, novo.matricula)) {
-        printf("Ja existe um funcionario cadastrado com a matricula %d.\n", novo.matricula);
+        printf("Ja existe um funcionario cadastrado com a matricula %lld.\n", novo.matricula);
         return 0;
     }
+
     printf("Nome: ");
     scanf(" %59[^\n]", novo.nome);     //Lê até 59 caracteres incluindo espaços
+    while (getchar() != '\n');         // Limpa o '\n' para não atrapalhar o próximo fgets
+
     printf("Funcao: ");
     scanf(" %39[^\n]", novo.funcao);   //Lê o cargo/função incluindo espaços
-    printf("Departamento (numero): ");
-    scanf("%d", &novo.departamento);
-    printf("Salario (R$): ");
-    scanf("%f", &novo.salario);
+    while (getchar() != '\n');         // Limpa o '\n' restante no buffer
+
+    // Solicita número de departamento e salário com validação numérica
+    novo.departamento = ler_inteiro_positivo("Departamento (numero): ", 1);
+    novo.salario = ler_salario_valido("Salario (R$): ");
+
     //Insere no próximo índice disponível, incrementa a quantidade e salva no disco
     funcs[*qtd] = novo;
     (*qtd)++;
@@ -99,6 +185,7 @@ int adicionar_funcionario(Funcionario funcs[], int *qtd) {
     printf("Funcionario cadastrado e salvo em '%s' com sucesso!\n", ARQUIVO_FUNC);
     return 1;
 }
+
 //Exibe o nome e o salário de cada funcionário cadastrado
 void imprimir_folha_pagamento(const Funcionario funcs[], int qtd) {
     printf("\n=== FOLHA DE PAGAMENTO ===\n");
@@ -106,39 +193,42 @@ void imprimir_folha_pagamento(const Funcionario funcs[], int qtd) {
     if (qtd == 0) {
         printf("Nenhum funcionario cadastrado.\n");
         linhaDivisoria();
-        getch();
+        getch(); //Aguarda o usuário pressionar uma tecla antes de continuar
         return;
     }
     for (int i = 0; i < qtd; i++) {
         printf("Nome: %-30s | Salario: R$ %10.2f\n", funcs[i].nome, funcs[i].salario);
     }
     linhaDivisoria();
-    getch();
+    getch(); //Pausa a tela para leitura da folha de pagamento
 }
+
 //Soma e retorna o valor total de todos os salários
 float calcular_total_folha(const Funcionario funcs[], int qtd) {
-    float total = 0.0f;
+    float total = 0.0f; // Acumulador da soma salarial
     for (int i = 0; i < qtd; i++) {
         total += funcs[i].salario;
     }
-    return total;
+    return total; //Devolve o valor total calculado para quem chamou a função
 }
+
 //Localiza o maior salário e retorna o nome do funcionário correspondente
 const char* maior_salario_nome(const Funcionario funcs[], int qtd) {
     if (qtd <= 0) {
         return "Nenhum funcionario cadastrado";
     }
-    int idx_maior = 0;
+    int idx_maior = 0; //Guarda o índice do funcionário com maior salário até o momento
     for (int i = 1; i < qtd; i++) {
         if (funcs[i].salario > funcs[idx_maior].salario) {
             idx_maior = i;
         }
     }
-    return funcs[idx_maior].nome;
+    return funcs[idx_maior].nome; //Retorna o nome do funcionário encontrado
 }
+
 //Filtra por departamento e imprime nome e função/cargo de quem pertence a ele
 void listar_por_departamento(const Funcionario funcs[], int qtd, int departamento) {
-    int encontrados = 0;
+    int encontrados = 0; //Conta quantos funcionários correspondem ao departamento
     printf("\n=== FUNCIONARIOS DO DEPARTAMENTO %d ===\n", departamento);
     linhaDivisoria();
     for (int i = 0; i < qtd; i++) {
@@ -152,13 +242,14 @@ void listar_por_departamento(const Funcionario funcs[], int qtd, int departament
     }
     linhaDivisoria();
 }
+
 //Filtra pela função informada e imprime o nome dos funcionários que a exercem
 void listar_por_funcao(const Funcionario funcs[], int qtd, const char funcao_busca[]) {
-    int encontrados = 0;
+    int encontrados = 0; //Conta quantos funcionários exercem a função procurada
     printf("\n=== FUNCIONARIOS NA FUNCAO '%s' ===\n", funcao_busca);
     linhaDivisoria();
     for (int i = 0; i < qtd; i++) {
-        if (strcmp(funcs[i].funcao, funcao_busca) == 0) {
+        if (strcmp(funcs[i].funcao, funcao_busca) == 0) { //Compara as strings exatamente
             printf("Nome: %s\n", funcs[i].nome);
             encontrados++;
         }
@@ -168,9 +259,10 @@ void listar_por_funcao(const Funcionario funcs[], int qtd, const char funcao_bus
     }
     linhaDivisoria();
 }
+
 //Submenu dedicado para escolher o critério de pesquisa (departamento ou função)
 void menu_pesquisa(const Funcionario funcs[], int qtd) {
-    int sub_opcao;
+    int sub_opcao; //Guarda a escolha do usuário no submenu
     do {
         clearScreen();
         printf("\n--- SUBMENU DE PESQUISA ---\n");
@@ -178,18 +270,14 @@ void menu_pesquisa(const Funcionario funcs[], int qtd) {
         printf("2. Pesquisar por funcao\n");
         printf("0. Voltar ao menu principal\n");
         linhaDivisoria();
-        printf("Escolha o tipo de pesquisa: ");
-        if (scanf("%d", &sub_opcao) != 1) {
-            printf("Entrada invalida! Digite um numero de 0 a 2.\n");
-            while (getchar() != '\n'); //Descarta entrada não numérica
-            sub_opcao = -1;
-            continue;
-        }
+
+        //Lê a opção do submenu garantindo que seja um número inteiro válido
+        sub_opcao = ler_inteiro_positivo("Escolha o tipo de pesquisa: ", 0);
+
         if (sub_opcao == 1) {
             clearScreen();
-            int dept;
-            printf("\nDigite o numero do departamento: ");
-            scanf("%d", &dept);
+            //Lê o código do departamento validando apenas dígitos
+            int dept = ler_inteiro_positivo("\nDigite o numero do departamento: ", 1);
             clearScreen();
             listar_por_departamento(funcs, qtd, dept);
             getch();
@@ -198,6 +286,7 @@ void menu_pesquisa(const Funcionario funcs[], int qtd) {
             char funcao_busca[TAM_FUNCAO];
             printf("\nDigite o nome da funcao: ");
             scanf(" %39[^\n]", funcao_busca);
+            while (getchar() != '\n'); //Limpa o '\n' após ler a função
             clearScreen();
             listar_por_funcao(funcs, qtd, funcao_busca);
             getch();
@@ -205,9 +294,11 @@ void menu_pesquisa(const Funcionario funcs[], int qtd) {
             printf("\nRetornando ao menu principal...\n");
         } else {
             printf("\nOpcao invalida! Tente novamente.\n");
+            getch(); //Pausa para o usuário ler o aviso de opção inválida
         }
-    } while (sub_opcao != 0);
+    } while (sub_opcao != 0); //Mantém no submenu até digitar 0
 }
+
 //Imprime nome, função e salário ordenados do menor para o maior salário
 void imprimir_folha_ordenada_salario(const Funcionario funcs[], int qtd) {
     printf("\n=== FOLHA DE PAGAMENTO (ORDEM CRESCENTE DE SALARIO) ===\n");
@@ -225,7 +316,7 @@ void imprimir_folha_ordenada_salario(const Funcionario funcs[], int qtd) {
     //ordem crescente de salário
     for (int i = 0; i < qtd - 1; i++) {
         for (int j = i + 1; j < qtd; j++) {
-            if (copia[j].salario < copia[i].salario) {
+            if (copia[j].salario < copia[i].salario) { //Troca se o próximo salário for menor
                 Funcionario temp = copia[i];
                 copia[i] = copia[j];
                 copia[j] = temp;
@@ -238,6 +329,8 @@ void imprimir_folha_ordenada_salario(const Funcionario funcs[], int qtd) {
     }
     linhaDivisoria();
 }
+
+//Exibe as opções principais do sistema no console
 void exibir_menu() {
     printf("\n=== SECAO DE PESSOAL - FOLHA DE PAGAMENTO ===\n");
     printf("1. Adicionar funcionario(s)\n");
@@ -248,26 +341,22 @@ void exibir_menu() {
     printf("6. Imprimir folha em ordem crescente de salario\n");
     printf("0. Sair\n");
     linhaDivisoria();
-    printf("Escolha uma opcao: ");
 }
 
+//Função principal: carrega dados do arquivo e gerencia o loop do menu
 int main() {
     //Vetor de até 100 funcionários e contador de registros cadastrados
     Funcionario funcionarios[MAX_FUNCIONARIOS];
     int qtd_funcionarios = 0;
     clearScreen();
-    carregar_arquivo(funcionarios, &qtd_funcionarios);
+    carregar_arquivo(funcionarios, &qtd_funcionarios); //Passa o endereço de qtd_funcionarios por ponteiro
     printf("Sistema iniciado. Registros carregados de '%s': %d\n", ARQUIVO_FUNC, qtd_funcionarios);
-    int opcao;
+    int opcao; //Armazena a opção escolhida no menu principal
     do {
         exibir_menu();
-        if (scanf("%d", &opcao) != 1) {
-            printf("Entrada invalida! Digite um numero de 0 a 6.\n");
-            while (getchar() != '\n'); //Evita loop infinito caso o usuário digite letras
-            opcao = -1;
-            continue;
-        }
-    
+        //Valida a escolha do menu principal para aceitar apenas inteiros >= 0
+        opcao = ler_inteiro_positivo("Escolha uma opcao: ", 0);
+
         if (opcao == 1) {
             clearScreen();
             char continuar;
@@ -276,7 +365,9 @@ int main() {
                 if (qtd_funcionarios >= MAX_FUNCIONARIOS) break;
                 printf("Deseja cadastrar outro funcionario? (s/n): ");
                 scanf(" %c", &continuar);
+                while (getchar() != '\n'); //Limpa o '\n' antes da próxima leitura com fgets
             } while (continuar == 's' || continuar == 'S');
+            clearScreen();
         } else if (opcao == 2) {
             clearScreen();
             imprimir_folha_pagamento(funcionarios, qtd_funcionarios);
@@ -307,7 +398,8 @@ int main() {
             printf("\nDados salvos em '%s'. \nEncerrando...\n", ARQUIVO_FUNC);
         } else {
             printf("\nOpcao invalida! Tente novamente.\n");
+            getch(); //Pausa para exibir a mensagem antes de redesenhar o menu
         }
-    } while (opcao != 0);
+    } while (opcao != 0); //Encerra o programa apenas quando a opção escolhida for 0
     return 0;
 }
